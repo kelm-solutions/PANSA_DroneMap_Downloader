@@ -1,0 +1,16 @@
+[general]
+name=PANSA DroneMap Downloader
+qgisMinimumVersion=3.0
+description=Pobieranie i filtrowanie struktur przestrzeni powietrznej oraz stref geograficznych UAS bezpośrednio z serwerów PAŻP (DroneMap).
+version=1.0
+author=Marcin Kelm (KELM Solutions) supported by Gemini AI
+email=marcin@kelm.solutions
+changelog=Pierwsze oficjalne wydanie stabilne (v.1.0). Pełna obsługa filtrowania stref, grup stref, maksymalnej wysokości (AGL) oraz buforowania przestrzennego.
+experimental=False
+deprecated=False
+tags=pansa,pażp,dronemap,uav,bsp,strefy,lotnictwo,airspace,gis
+homepage=https://github.com/kelm-solutions/PANSA_DroneMap_Downloader
+tracker=https://github.com/kelm-solutions/PANSA_DroneMap_Downloader/issues
+repository=https://github.com/kelm-solutions/PANSA_DroneMap_Downloader
+icon=icon.png
+category=Plugins
