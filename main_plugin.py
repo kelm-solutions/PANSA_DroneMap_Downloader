@@ -2,24 +2,28 @@
 
 import os
 import requests
-import tempfile
 import urllib3
 import re
-import xml.etree.ElementTree as ET
+# Security: use the bundled defusedxml parser instead of the stdlib
+# xml.etree.ElementTree to protect against XML attacks (XXE, entity
+# expansion / "billion laughs", external DTD resolution) when parsing
+# KML content received from the network. API is a drop-in replacement
+# for xml.etree.ElementTree.fromstring, so no other code changes needed.
+from .defusedxml import ElementTree as ET
 from datetime import datetime
 
 from qgis.core import (
-    QgsVectorLayer, QgsProject, QgsCoordinateTransform, 
-    QgsCoordinateReferenceSystem, QgsRectangle, QgsFillSymbol,
+    QgsVectorLayer, QgsProject, QgsCoordinateTransform,
+    QgsCoordinateReferenceSystem, QgsFillSymbol,
     QgsFeature, QgsGeometry, QgsFields, QgsField, QgsPointXY,
-    QgsPalLayerSettings, QgsTextFormat, QgsTextBufferSettings, 
+    QgsPalLayerSettings, QgsTextFormat, QgsTextBufferSettings,
     QgsVectorLayerSimpleLabeling, QgsSingleSymbolRenderer
 )
-from qgis.PyQt.QtCore import QVariant, Qt, QCoreApplication
+from qgis.PyQt.QtCore import QVariant, Qt
 from qgis.PyQt.QtGui import QFont, QColor, QIntValidator, QIcon
 from qgis.PyQt.QtWidgets import (
     QDialog, QVBoxLayout, QHBoxLayout, QCheckBox, QLineEdit,
-    QSlider, QLabel, QPushButton, QButtonGroup, QRadioButton,
+    QSlider, QLabel, QPushButton,
     QScrollArea, QWidget, QGroupBox, QGridLayout, QComboBox, QMessageBox, QStyle, QStyleOptionSlider, QAction
 )
 
@@ -156,6 +160,7 @@ I18N = {
     }
 }
 
+
 class ApiKeyConfigDialog(QDialog):
     def __init__(self, current_key, lang, parent=None):
         super().__init__(parent)
@@ -163,13 +168,13 @@ class ApiKeyConfigDialog(QDialog):
         self.setWindowTitle(I18N[self.lang]["api_dialog_title"])
         self.resize(450, 130)
         layout = QVBoxLayout(self)
-        
+
         layout.addWidget(QLabel(I18N[self.lang]["api_dialog_label"]))
         self.txt_key = QLineEdit(current_key)
         layout.addWidget(self.txt_key)
-        
+
         layout.addWidget(QLabel(f"<small style='color:#666;'>{I18N[self.lang]['api_dialog_sub']}</small>"))
-        
+
         btn_layout = QHBoxLayout()
         self.btn_save = QPushButton(I18N[self.lang]["save"])
         self.btn_cancel = QPushButton(I18N[self.lang]["cancel"])
@@ -179,7 +184,7 @@ class ApiKeyConfigDialog(QDialog):
         btn_layout.addWidget(self.btn_cancel)
         btn_layout.addWidget(self.btn_save)
         layout.addLayout(btn_layout)
-        
+
     def get_key(self):
         return self.txt_key.text().strip()
 
@@ -187,17 +192,17 @@ class ApiKeyConfigDialog(QDialog):
 class DronemapModernDialog(QDialog):
     def __init__(self):
         super().__init__()
-        self.current_lang = "pl" 
+        self.current_lang = "pl"
         self.pansa_api_key = "4b705300-8dfa-11ee-b9d1-0242ac120002"
         self.is_updating_switches = False
-        
+
         self.resize(750, 860)
-        
+
         self.setStyleSheet("""
             QDialog { background-color: #f8f9fa; }
             QLabel { color: #333333; font-family: 'Segoe UI', Arial; font-size: 12px; }
-            QGroupBox { 
-                border: 1px solid #dcdcdc; 
+            QGroupBox {
+                border: 1px solid #dcdcdc;
                 border-radius: 6px; margin-top: 15px; padding: 15px 10px 10px 10px;
                 background-color: #ffffff;
             }
@@ -205,23 +210,23 @@ class DronemapModernDialog(QDialog):
             QComboBox { padding: 5px; border: 1px solid #ccc; border-radius: 4px; background: white; font-size: 12px; }
             QComboBox QAbstractItemView { selection-background-color: #dee2e6; selection-color: #333333; background-color: white; color: #333333; }
             QCheckBox { font-family: 'Segoe UI', Arial; font-size: 12px; color: #333333; }
-            
-            QCheckBox#GroupMasterCheckbox { 
-                font-size: 14px; 
-                font-weight: bold; 
-                color: #005d82; 
+
+            QCheckBox#GroupMasterCheckbox {
+                font-size: 14px;
+                font-weight: bold;
+                color: #005d82;
             }
             QCheckBox#GroupMasterCheckbox::indicator {
                 width: 18px;
                 height: 18px;
             }
         """)
-        
+
         self.main_layout = QVBoxLayout(self)
-        
+
         header_layout = QHBoxLayout()
         self.header_label = QLabel()
-        
+
         self.btn_info = QPushButton("ⓘ")
         self.btn_info.setFixedSize(30, 30)
         self.btn_info.setStyleSheet("QPushButton { font-size: 15px; font-weight: bold; background: #e9ecef; border: 1px solid #ccc; border-radius: 15px; } QPushButton:hover { background: #dee2e6; }")
@@ -231,73 +236,73 @@ class DronemapModernDialog(QDialog):
         self.btn_lang.setFixedSize(45, 30)
         self.btn_lang.setStyleSheet("QPushButton { font-weight: bold; background: #e9ecef; border: 1px solid #ccc; border-radius: 4px; } QPushButton:hover { background: #dee2e6; }")
         self.btn_lang.clicked.connect(self.toggle_language)
-        
+
         self.btn_settings = QPushButton("⚙")
         self.btn_settings.setFixedSize(30, 30)
         self.btn_settings.setStyleSheet("QPushButton { font-size: 16px; background: #e9ecef; border: 1px solid #ccc; border-radius: 4px; } QPushButton:hover { background: #dee2e6; }")
         self.btn_settings.clicked.connect(self.open_settings)
-        
+
         header_layout.addWidget(self.header_label)
         header_layout.addStretch()
         header_layout.addWidget(self.btn_info)
         header_layout.addWidget(self.btn_lang)
         header_layout.addWidget(self.btn_settings)
         self.main_layout.addLayout(header_layout)
-        
+
         self.scroll = QScrollArea(self)
         self.scroll.setWidgetResizable(True)
         self.scroll.setStyleSheet("QScrollArea { border: none; background: transparent; }")
         self.scroll_content = QWidget()
         self.scroll_layout = QVBoxLayout(self.scroll_content)
-        
+
         self.group_boxes = {}
         self.group_checkboxes = {}
         self.switches = {}
         self.group_relations = {}
-        
+
         for g_id, strefy in STRUKTURA_GRUP.items():
             group_container = QWidget()
             container_layout = QVBoxLayout(group_container)
             container_layout.setContentsMargins(0, 5, 0, 5)
             container_layout.setSpacing(2)
-            
+
             master_chk = QCheckBox()
             master_chk.setObjectName("GroupMasterCheckbox")
             master_chk.setChecked(True)
             container_layout.addWidget(master_chk)
-            
+
             box = QGroupBox()
             box_layout = QGridLayout()
             box_layout.setContentsMargins(15, 15, 15, 15)
             box_layout.setHorizontalSpacing(20)
-            
+
             self.group_checkboxes[g_id] = master_chk
             self.group_relations[g_id] = strefy
-            
+
             child_list = []
             for idx, skrot in enumerate(strefy):
                 sw = QCheckBox()
                 sw.setChecked(True)
                 self.switches[skrot] = (sw, skrot)
                 child_list.append(sw)
-                
+
                 row = idx // 2
                 col = idx % 2
                 box_layout.addWidget(sw, row, col)
-                
+
                 sw.stateChanged.connect(lambda _, gid=g_id: self.on_child_switch_changed(gid))
-                
+
             master_chk.clicked.connect(lambda checked, gid=g_id: self.on_master_switch_clicked(gid, checked))
-            
+
             box.setLayout(box_layout)
             container_layout.addWidget(box)
-            
+
             self.scroll_layout.addWidget(group_container)
             self.group_boxes[g_id] = box
-            
+
         self.scroll.setWidget(self.scroll_content)
         self.main_layout.addWidget(self.scroll)
-        
+
         self.fir_box = QGroupBox()
         fir_layout = QVBoxLayout()
         self.chk_show_fir = QCheckBox()
@@ -305,14 +310,14 @@ class DronemapModernDialog(QDialog):
         fir_layout.addWidget(self.chk_show_fir)
         self.fir_box.setLayout(fir_layout)
         self.main_layout.addWidget(self.fir_box)
-            
+
         self.h_box = QGroupBox()
         h_v_layout = QVBoxLayout()
-        
+
         self.slider_row_widget = QWidget()
         h_layout = QHBoxLayout(self.slider_row_widget)
         h_layout.setContentsMargins(0, 0, 0, 0)
-        
+
         self.slider = QSlider(Qt.Orientation.Horizontal)
         self.slider.setMinimum(0)
         self.slider.setMaximum(500)
@@ -321,67 +326,67 @@ class DronemapModernDialog(QDialog):
         self.slider.setValue(120)
         self.slider.setTickInterval(50)
         self.slider.setTickPosition(QSlider.TickPosition.TicksBelow)
-        
+
         self.txt_height = QLineEdit("120")
         self.txt_height.setFixedWidth(65)
         self.txt_height.setAlignment(Qt.AlignmentFlag.AlignCenter)
         self.txt_height.setValidator(QIntValidator(0, 9999, self))
-        
+
         self.slider.valueChanged.connect(self.sync_slider_to_txt)
         self.txt_height.textChanged.connect(self.sync_txt_to_slider)
-        
+
         h_layout.addWidget(self.slider, 70)
         h_layout.addWidget(self.txt_height, 20)
         h_layout.addWidget(QLabel(" m"), 10)
         h_v_layout.addWidget(self.slider_row_widget)
-        
+
         self.labels_row_widget = QWidget()
         labels_row_layout = QHBoxLayout(self.labels_row_widget)
         labels_row_layout.setContentsMargins(0, 0, 0, 0)
-        
+
         self.labels_container = QWidget()
         self.labels_container.setFixedHeight(20)
         self.tick_labels = []
-        
+
         for val in range(0, 501, 50):
             lbl_txt = f"{val}" if val < 500 else "500+"
             lbl = QLabel(lbl_txt, self.labels_container)
             lbl.setStyleSheet("font-size: 10px; color: #666; font-weight: normal;")
             lbl.setAlignment(Qt.AlignmentFlag.AlignCenter)
-            lbl.setFixedWidth(40)  
+            lbl.setFixedWidth(40)
             self.tick_labels.append((val, lbl))
-            
+
         labels_row_layout.addWidget(self.labels_container, 70)
-        labels_row_layout.addSpacing(20) 
-        labels_row_layout.addSpacing(10) 
-        
+        labels_row_layout.addSpacing(20)
+        labels_row_layout.addSpacing(10)
+
         h_v_layout.addWidget(self.labels_row_widget)
         self.h_box.setLayout(h_v_layout)
         self.main_layout.addWidget(self.h_box)
-        
+
         self.geo_box = QGroupBox()
         geo_layout = QGridLayout()
-        
+
         self.lbl_geo_mask = QLabel()
         self.combo_layers = QComboBox()
-        
+
         self.lbl_geo_offset = QLabel()
         self.txt_offset = QLineEdit("0")
         self.txt_offset.setFixedWidth(80)
         self.txt_offset.setAlignment(Qt.AlignmentFlag.AlignCenter)
-        
+
         geo_layout.addWidget(self.lbl_geo_mask, 0, 0)
         geo_layout.addWidget(self.combo_layers, 0, 1)
         geo_layout.addWidget(self.lbl_geo_offset, 1, 0)
         geo_layout.addWidget(self.txt_offset, 1, 1)
-        
+
         self.geo_box.setLayout(geo_layout)
         self.main_layout.addWidget(self.geo_box)
-        
+
         self.btn_run = QPushButton()
         self.btn_run.setStyleSheet("""
             QPushButton {
-                background-color: #28a745; color: white; font-weight: bold; 
+                background-color: #28a745; color: white; font-weight: bold;
                 font-size: 14px; padding: 12px; border: none; border-radius: 5px; margin-top: 5px;
             }
             QPushButton:hover { background-color: #218838; }
@@ -393,7 +398,8 @@ class DronemapModernDialog(QDialog):
         self.refresh_ui_labels()
 
     def on_master_switch_clicked(self, group_id, is_checked):
-        if self.is_updating_switches: return
+        if self.is_updating_switches:
+            return
         self.is_updating_switches = True
         target_state = Qt.CheckState.Checked if is_checked else Qt.CheckState.Unchecked
         for skrot in self.group_relations[group_id]:
@@ -402,7 +408,8 @@ class DronemapModernDialog(QDialog):
         self.is_updating_switches = False
 
     def on_child_switch_changed(self, group_id):
-        if self.is_updating_switches: return
+        if self.is_updating_switches:
+            return
         self.is_updating_switches = True
         child_codes = self.group_relations[group_id]
         checked_count = sum(1 for c in child_codes if self.switches[c][0].isChecked())
@@ -434,24 +441,28 @@ class DronemapModernDialog(QDialog):
         self.btn_settings.setToolTip(I18N[lang]["settings_tip"])
         self.btn_info.setToolTip(I18N[lang]["info_tip"])
         self.btn_lang.setText(I18N[lang]["lang_btn"])
-        
+
         for g_id, box in self.group_boxes.items():
             self.group_checkboxes[g_id].setText(I18N[lang][g_id])
-            
+
         for skrot, (sw, _) in self.switches.items():
-            if skrot == "DRAP": label_txt = I18N[lang]["DRAP_name"]
-            elif skrot == "DRAR": label_txt = I18N[lang]["DRAR_name"]
-            elif skrot == "DRAI": label_txt = I18N[lang]["DRAI_name"]
-            else: label_txt = f"{skrot} – {I18N[lang]['generic_name']} {skrot}"
+            if skrot == "DRAP":
+                label_txt = I18N[lang]["DRAP_name"]
+            elif skrot == "DRAR":
+                label_txt = I18N[lang]["DRAR_name"]
+            elif skrot == "DRAI":
+                label_txt = I18N[lang]["DRAI_name"]
+            else:
+                label_txt = f"{skrot} – {I18N[lang]['generic_name']} {skrot}"
             sw.setText(label_txt)
-            
+
         self.fir_box.setTitle(I18N[lang]["fir_title"])
         self.chk_show_fir.setText(I18N[lang]["fir_chk"])
         self.h_box.setTitle(I18N[lang]["height_title"])
         self.geo_box.setTitle(I18N[lang]["geo_title"])
         self.lbl_geo_mask.setText(I18N[lang]["geo_mask"])
         self.lbl_geo_offset.setText(I18N[lang]["geo_offset"])
-        
+
         current_idx = self.combo_layers.currentIndex()
         self.combo_layers.clear()
         self.combo_layers.addItem(I18N[lang]["geo_all"], None)
@@ -460,7 +471,7 @@ class DronemapModernDialog(QDialog):
                 self.combo_layers.addItem(layer.name(), layer.id())
         if current_idx >= 0 and current_idx < self.combo_layers.count():
             self.combo_layers.setCurrentIndex(current_idx)
-            
+
         self.btn_run.setText(I18N[lang]["btn_run"])
 
     def open_settings(self):
@@ -478,7 +489,8 @@ class DronemapModernDialog(QDialog):
 
     def reposition_tick_labels(self):
         container_width = self.labels_container.width()
-        if container_width <= 0: return
+        if container_width <= 0:
+            return
         opt = QStyleOptionSlider()
         self.slider.initStyleOption(opt)
         style = self.slider.style()
@@ -505,11 +517,14 @@ class DronemapModernDialog(QDialog):
         self.txt_height.blockSignals(False)
 
     def sync_txt_to_slider(self, text):
-        if not text.isdigit(): return
+        if not text.isdigit():
+            return
         val = int(text)
         self.slider.blockSignals(True)
-        if val >= 500: self.slider.setValue(500)
-        else: self.slider.setValue(val)
+        if val >= 500:
+            self.slider.setValue(500)
+        else:
+            self.slider.setValue(val)
         self.slider.blockSignals(False)
 
     def procesuj(self):
@@ -518,21 +533,26 @@ class DronemapModernDialog(QDialog):
         if not wybrane_klasy:
             QMessageBox.warning(self, I18N[lang]["no_selection_title"], I18N[lang]["no_selection"])
             return
-        try: max_alt = int(self.txt_height.text().strip())
-        except ValueError: max_alt = self.slider.value()
+        try:
+            max_alt = int(self.txt_height.text().strip())
+        except ValueError:
+            max_alt = self.slider.value()
         layer_id = self.combo_layers.currentData()
         show_fir = self.chk_show_fir.isChecked()
-        try: offset_m = float(self.txt_offset.text())
-        except ValueError: offset_m = 0.0
-        
+        try:
+            offset_m = float(self.txt_offset.text())
+        except ValueError:
+            offset_m = 0.0
+
         self.btn_run.setEnabled(False)
         self.btn_run.setText(I18N[lang]["btn_running"])
         self.btn_settings.setEnabled(False)
         self.btn_lang.setEnabled(False)
         self.repaint()
-        
+
         sukces = pobierz_oraz_rozbij_strefy(max_alt, wybrane_klasy, layer_id, offset_m, show_fir, self.pansa_api_key, lang)
-        if sukces: self.accept()
+        if sukces:
+            self.accept()
         else:
             self.btn_run.setEnabled(True)
             self.btn_run.setText(I18N[lang]["btn_run"])
@@ -543,8 +563,8 @@ class DronemapModernDialog(QDialog):
 def aplikuj_styl_i_etykiety_v32(vlayer, klasa, lang):
     rgb = KOLORY_STREF.get(klasa, (0, 118, 163))
     props = {
-        'color': f'{rgb[0]},{rgb[1]},{rgb[2]},51',          
-        'outline_color': f'{rgb[0]},{rgb[1]},{rgb[2]},255',  
+        'color': f'{rgb[0]},{rgb[1]},{rgb[2]},51',
+        'outline_color': f'{rgb[0]},{rgb[1]},{rgb[2]},255',
         'outline_style': 'solid', 'outline_width': '0.4', 'style': 'solid'
     }
     vlayer.setRenderer(QgsSingleSymbolRenderer(QgsFillSymbol.createSimple(props)))
@@ -552,12 +572,12 @@ def aplikuj_styl_i_etykiety_v32(vlayer, klasa, lang):
     settings = QgsPalLayerSettings()
     settings.isExpression = True
     settings.fieldName = f"Nazwa || '\\n(' || {label_type_field} || ', ' || Min_Raw || ' - ' || Max_Raw || ')'"
-    
+
     text_format = QgsTextFormat()
     waga_bold = QFont.Weight.Bold if hasattr(QFont, 'Weight') else QFont.Bold
     text_format.setFont(QFont("Segoe UI", 9, waga_bold))
-    text_format.setColor(QColor(rgb[0], rgb[1], rgb[2]))  
-    
+    text_format.setColor(QColor(rgb[0], rgb[1], rgb[2]))
+
     luminance = (0.299 * rgb[0] + 0.587 * rgb[1] + 0.114 * rgb[2])
     buffer_settings = QgsTextBufferSettings()
     buffer_settings.setEnabled(True)
@@ -566,11 +586,11 @@ def aplikuj_styl_i_etykiety_v32(vlayer, klasa, lang):
     text_format.setBuffer(buffer_settings)
     settings.setFormat(text_format)
     settings.scaleVisibility = True
-    settings.minimumScale = 100000  
-    settings.maximumScale = 0       
+    settings.minimumScale = 100000
+    settings.maximumScale = 0
     vlayer.setLabeling(QgsVectorLayerSimpleLabeling(settings))
     vlayer.setLabelsEnabled(True)
-    
+
     lbl_type = "Typ" if lang == "pl" else "Type"
     lbl_range = "Zakres" if lang == "pl" else "Range"
     html_tip = (
@@ -584,25 +604,33 @@ def aplikuj_styl_i_etykiety_v32(vlayer, klasa, lang):
     vlayer.setMapTipsEnabled(True)
     vlayer.triggerRepaint()
 
+
 def parse_altitude_to_meters(alt_str):
     alt_str = alt_str.strip().upper()
-    if alt_str in ["GND", "0"]: return 0.0
+    if alt_str in ["GND", "0"]:
+        return 0.0
     fl_match = re.match(r"FL\s*(\d+)", alt_str)
-    if fl_match: return float(fl_match.group(1)) * 100 * 0.3048
+    if fl_match:
+        return float(fl_match.group(1)) * 100 * 0.3048
     num_match = re.search(r"([\d\.]+)\s*(FT|M)?", alt_str)
-    if not num_match: return 0.0
+    if not num_match:
+        return 0.0
     val = float(num_match.group(1))
-    if num_match.group(2) == "FT": return val * 0.3048
+    if num_match.group(2) == "FT":
+        return val * 0.3048
     return val
+
 
 def parse_pansa_description(desc_text):
     attrs = {"Restriction": "N/A", "Type": "N/A", "Min": "0 ft", "Max": "0 ft"}
-    if not desc_text: return attrs
+    if not desc_text:
+        return attrs
     for part in desc_text.split(","):
         if ":" in part:
             k, v = part.split(":", 1)
             attrs[k.strip()] = v.strip()
     return attrs
+
 
 def parse_kml_geometry_v32(placemark_elem):
     for node in placemark_elem.iter():
@@ -611,15 +639,20 @@ def parse_kml_geometry_v32(placemark_elem):
             coord_strings = re.split(r'\s+', raw_text)
             pts = []
             for token in coord_strings:
-                if not token: continue
+                if not token:
+                    continue
                 parts = token.split(',')
                 if len(parts) >= 2:
-                    try: pts.append(QgsPointXY(float(parts[0]), float(parts[1])))
-                    except ValueError: continue
+                    try:
+                        pts.append(QgsPointXY(float(parts[0]), float(parts[1])))
+                    except ValueError:
+                        continue
             if len(pts) >= 3:
-                if pts[0] != pts[-1]: pts.append(pts[0])
+                if pts[0] != pts[-1]:
+                    pts.append(pts[0])
                 return QgsGeometry.fromPolygonXY([pts])
     return None
+
 
 def pobierz_oraz_rozbij_strefy(user_max_alt, wybrane_klasy, layer_id, offset_m, show_fir, api_key_to_use, lang):
     disable_filter = (user_max_alt >= 500)
@@ -635,7 +668,8 @@ def pobierz_oraz_rozbij_strefy(user_max_alt, wybrane_klasy, layer_id, offset_m, 
         response_login = session.post("https://api.dronemap.pansa.pl/v1/front/login", data={}, verify=False, timeout=15)
         response_login.raise_for_status()
         token_bearer = response_login.json().get('token') or response_login.json().get('access_token')
-        if not token_bearer: raise ValueError("No token in response.")
+        if not token_bearer:
+            raise ValueError("No token in response.")
     except Exception as e:
         QMessageBox.critical(None, I18N[lang]["err_step1_title"], I18N[lang]["err_step1_msg"].format(e=e))
         return False
@@ -643,14 +677,18 @@ def pobierz_oraz_rozbij_strefy(user_max_alt, wybrane_klasy, layer_id, offset_m, 
     session.headers.update({'Authorization': f'Bearer {token_bearer}', 'Accept': 'application/vnd.google-earth.kml+xml'})
     lista_api = []
     for k in wybrane_klasy:
-        if k == "DRAP": lista_api.extend(["DRAP", "DRA-P", "ATZ1KM", "ATZ6KM", "CTR1KM", "CTR6KM", "MCTR2KM"])
-        elif k == "DRAR": lista_api.extend(["DRAR", "DRA-R"])
-        elif k == "DRAI": lista_api.extend(["DRAI", "DRA-I"])
-        else: lista_api.append(k)
+        if k == "DRAP":
+            lista_api.extend(["DRAP", "DRA-P", "ATZ1KM", "ATZ6KM", "CTR1KM", "CTR6KM", "MCTR2KM"])
+        elif k == "DRAR":
+            lista_api.extend(["DRAR", "DRA-R"])
+        elif k == "DRAI":
+            lista_api.extend(["DRAI", "DRA-I"])
+        else:
+            lista_api.append(k)
     typy_str = ",".join(list(set(lista_api)))
     api_alt_param = 3000 if disable_filter else user_max_alt
     url_kml = f"https://api.dronemap.pansa.pl/v1/kml/filtered?extrude=false&types={typy_str}&max={api_alt_param}"
-    
+
     try:
         response_kml = session.get(url_kml, verify=False, timeout=60)
         response_kml.raise_for_status()
@@ -698,30 +736,38 @@ def pobierz_oraz_rozbij_strefy(user_max_alt, wybrane_klasy, layer_id, offset_m, 
         desc_node = pm.find("description")
         name_txt = name_node.text if name_node is not None else "No name"
         desc_txt = desc_node.text if desc_node is not None else ""
-        if "FIR EPWW" in name_txt.upper() and not show_fir: continue
+        if "FIR EPWW" in name_txt.upper() and not show_fir:
+            continue
 
         attributes = parse_pansa_description(desc_txt)
         zone_type = attributes.get("Type", "UNKNOWN")
-        if zone_type == "UNKNOWN": continue
+        if zone_type == "UNKNOWN":
+            continue
         min_m = parse_altitude_to_meters(attributes.get("Min", "0 ft"))
-        if not disable_filter and min_m > user_max_alt: continue
+        if not disable_filter and min_m > user_max_alt:
+            continue
 
         geom = parse_kml_geometry_v32(pm)
         if geom and not geom.isEmpty():
-            if wirtualny_bufor_geom and not geom.intersects(wirtualny_bufor_geom): continue
+            if wirtualny_bufor_geom and not geom.intersects(wirtualny_bufor_geom):
+                continue
             feat = QgsFeature()
             feat.setGeometry(geom)
             feat.setAttributes([
-                name_txt, zone_type, attributes.get("Restriction", "N/A"), 
+                name_txt, zone_type, attributes.get("Restriction", "N/A"),
                 attributes.get("Min", "0 ft"), attributes.get("Max", "0 ft"),
                 round(min_m, 1), parse_altitude_to_meters(attributes.get("Max", "0 ft"))
             ])
             gui_key = zone_type
-            if zone_type in ["DRA-P", "ATZ1KM", "ATZ6KM", "CTR1KM", "CTR6KM", "MCTR2KM"]: gui_key = "DRAP"
-            elif zone_type == "DRA-R": gui_key = "DRAR"
-            elif zone_type == "DRA-I": gui_key = "DRAI"
+            if zone_type in ["DRA-P", "ATZ1KM", "ATZ6KM", "CTR1KM", "CTR6KM", "MCTR2KM"]:
+                gui_key = "DRAP"
+            elif zone_type == "DRA-R":
+                gui_key = "DRAR"
+            elif zone_type == "DRA-I":
+                gui_key = "DRAI"
 
-            if gui_key not in layer_features: layer_features[gui_key] = []
+            if gui_key not in layer_features:
+                layer_features[gui_key] = []
             layer_features[gui_key].append(feat)
 
     if sum(len(feats) for feats in layer_features.values()) == 0:
@@ -732,7 +778,7 @@ def pobierz_oraz_rozbij_strefy(user_max_alt, wybrane_klasy, layer_id, offset_m, 
     timestamp = datetime.now().strftime('%Y-%m-%d %H:%M:%S')
     suffix = I18N[lang]["root_suffix_all"] if disable_filter else I18N[lang]["root_suffix_val"].format(val=user_max_alt)
     group_name = I18N[lang]["root_group_name"].format(suffix=suffix, time=timestamp)
-    
+
     pansa_group = root_group.addGroup(group_name)
     pansa_group_clone = pansa_group.clone()
     root_group.insertChildNode(1, pansa_group_clone)
@@ -782,14 +828,14 @@ class PANSADroneMapDownloaderPlugin:
             icon = QIcon(icon_path)
         else:
             icon = QIcon()
-            
+
         self.action = QAction(
-            icon, 
-            "PANSA DroneMap Downloader v1.0", 
+            icon,
+            "PANSA DroneMap Downloader v1.0",
             self.iface.mainWindow()
         )
         self.action.triggered.connect(self.run)
-        
+
         # Dodanie do menu i paska narzędzi we wtyczkach
         self.iface.addPluginToMenu("PANSA DroneMap", self.action)
         self.iface.addVectorToolBarIcon(self.action)

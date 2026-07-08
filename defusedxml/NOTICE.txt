@@ -1,0 +1,19 @@
+This directory contains a minimal vendored subset of the "defusedxml" package
+(https://github.com/tiran/defusedxml), version 0.7.1.
+
+Only the modules required to safely parse XML/KML content are included:
+  - __init__.py
+  - common.py
+  - ElementTree.py
+
+It is bundled directly with this QGIS plugin so that XML parsing is hardened
+against XML-based attacks (XXE, entity expansion / "billion laughs", external
+DTD resolution) without requiring users to manually install an extra Python
+package into their QGIS environment.
+
+Copyright (c) 2013 Christian Heimes <christian@python.org>
+Licensed to the PSF under a Contributor Agreement.
+See LICENSE in this directory for full license text (PSF License).
+
+Upstream project: https://github.com/tiran/defusedxml
+PyPI:             https://pypi.org/project/defusedxml/
