@@ -9,6 +9,7 @@ from __future__ import print_function, absolute_import
 
 import sys
 import warnings
+import importlib
 from xml.etree.ElementTree import ParseError
 from xml.etree.ElementTree import TreeBuilder as _TreeBuilder
 from xml.etree.ElementTree import parse as _parse
@@ -16,12 +17,12 @@ from xml.etree.ElementTree import tostring
 
 from .common import PY3
 
-if PY3:
-    import importlib
-else:
-    from xml.etree.ElementTree import XMLParser as _XMLParser
-    from xml.etree.ElementTree import iterparse as _iterparse
-
+# NOTE: trimmed-down vendored copy for this plugin. Upstream defusedxml
+# supports both Python 2 and 3 and picks between two implementations of
+# _XMLParser/_iterparse depending on PY3. QGIS 3.x/4.x only ever run on
+# Python 3, so the Python-2-only branch (which pyflakes/bandit flag as
+# an unreachable, unused redefinition) has been removed; only the
+# Python 3 path is kept, with identical resulting behavior.
 
 from .common import (
     DTDForbidden,
@@ -69,8 +70,7 @@ def _get_py3_cls():
     return _XMLParser, _iterparse
 
 
-if PY3:
-    _XMLParser, _iterparse = _get_py3_cls()
+_XMLParser, _iterparse = _get_py3_cls()
 
 
 _sentinel = object()
