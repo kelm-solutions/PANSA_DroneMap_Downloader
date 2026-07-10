@@ -1,4 +1,4 @@
-# PANSA DroneMap Downloader v1.0
+# PANSA DroneMap Downloader v1.1
 
 Wtyczka do systemu QGIS umożliwiająca zautomatyzowane pobieranie stref przestrzeni powietrznej oraz stref geograficznych UAS (dla bezzałogowych statków powietrznych) bezpośrednio z oficjalnych interfejsów serwerowych PAŻP (`api.dronemap.pansa.pl`).
 
@@ -26,7 +26,7 @@ pip install requests urllib3
 ```
 
 ### ---------- ENG ----------- ###
-# PANSA DroneMap Downloader v1.0
+# PANSA DroneMap Downloader v1.1
 
 A QGIS plugin enabling automated downloading of airspace structures and UAS (Unmanned Aircraft Systems) geographical zones directly from the official PANSA server interfaces (`api.dronemap.pansa.pl`).
 

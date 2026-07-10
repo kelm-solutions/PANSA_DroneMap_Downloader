@@ -47,7 +47,7 @@ STRUKTURA_GRUP = {
 
 I18N = {
     "pl": {
-        "title": "PANSA DroneMap Downloader v1.0",
+        "title": "PANSA DroneMap Downloader v1.1",
         "header": "<h2>Panel Pobierania Stref Przestrzeni Powietrznej i Stref Geograficznych PAŻP</h2>",
         "settings_tip": "Ustawienia klucza API",
         "info_tip": "Instrukcja i objaśnienia wtyczki",
@@ -103,7 +103,7 @@ I18N = {
                     "<b>Zastrzeżenie prawne (Disclaimer)</b>:<br><br>Właścicielem oraz nadrzędnym administratorem udostępnianych danych o strukturach przestrzeni powietrznej i strefach geograficznych UAS jest Polska Agencja Żeglugi Powietrznej (PAŻP/PANSA). Skrypt/wtyczka pełni wyłącznie funkcję narzędzia integrującego i wizualizującego dane pobierane w czasie rzeczywistym z publicznych interfejsów API DroneMap za pomocą oprogramowania QGIS.<br>Autor wtyczki nie rości sobie żadnych praw autorskich do prezentowanych struktur przestrzennych, ani nie ponosi żadnej odpowiedzialności za aktualność, kompletność, błędy w danych serwerowych oraz za jakiekolwiek bezpośrednie lub pośrednie następstwa ich użycia w planowaniu i wykonywaniu operacji bezzałogowych statków powietrznych (BSP). Dane pobierane przez narzędzie mają charakter wyłącznie informacyjny i poglądowy. Przed każdym lotem operator BSP ma bezwzględny obowiązek zweryfikować stan przestrzeni powietrznej oraz uzyskać wymagane zgody/warunki lotu w oficjalnych systemach operacyjnych PAŻP (np. DroneTower/PansaUTM lub bezpośrednio w ASM1/AMC)."
     },
     "en": {
-        "title": "PANSA DroneMap Downloader v1.0",
+        "title": "PANSA DroneMap Downloader v1.1",
         "header": "<h2>PANSA Airspace and UAS Geozones Downloader Panel</h2>",
         "settings_tip": "API Key Settings",
         "info_tip": "Plugin Instructions and Explanations",
@@ -831,7 +831,7 @@ class PANSADroneMapDownloaderPlugin:
 
         self.action = QAction(
             icon,
-            "PANSA DroneMap Downloader v1.0",
+            "PANSA DroneMap Downloader v1.1",
             self.iface.mainWindow()
         )
         self.action.triggered.connect(self.run)

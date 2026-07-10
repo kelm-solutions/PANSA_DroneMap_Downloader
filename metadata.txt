@@ -3,11 +3,35 @@ name=PANSA DroneMap Downloader
 qgisMinimumVersion=3.0
 qgisMaximumVersion=4.2
 description=Pobieranie i filtrowanie struktur przestrzeni powietrznej oraz stref geograficznych BSP bezpośrednio z serwerów PAŻP (DroneMap). / Downloading and filtering airspace structures and UAS geographical zones directly from PANSA (DroneMap) servers.
-version=1.0
-author=Marcin Kelm (KELM Solutions) supported by Gemini AI
+version=1.1
+author=Marcin Kelm (KELM Solutions) supported by Gemini and Claude AI
 email=marcin@kelm.solutions
-about=Wtyczka pozawala na bezpośrednie pobieranie z oficjalnego interfejsu serwerowego PAŻP (api.dronemap.pansa.pl) pliku KML, obrazującego strefy przestrzeni powietrznej i strefy geograficzne BSP, konwersji w locie do zgrupowanych warstw tymczasowych wraz ze stylizacją. Pozwala na: 1. Pobieranie struktur z podziałem hierarchicznym i zaawansowanym grupowaniem. 2.Selektywne filtrowanie wysokości do zadanego progu w metrach AGL. 3. Ograniczanie zasięgu na podstawie warstwy buforowej/maski lotów. 4. Dynamiczne etykietowanie stref i definiowanie kontrastowych podświetleń. Wtyczka do poprawnego działania wymaga zestawu standardowych bibliotek. W środowiskach Windows i OS X instalatory QGIS dostarczają je domyślnie. W niektórych dystrybucjach Linux konieczna może być ich manualna weryfikacja. Przed uruchomieniem wtyczki upewnij się, że w środowisku interpreterów Pythona QGIS zainstalowane są pakiety: requests i urllib3 / The plugin allows for direct download of KML files representing airspace structures and UAS geographical zones directly from the official PANSA server interface (api.dronemap.pansa.pl), with on-the-fly conversion into styled, grouped memory layers. It features: 1. Downloading structures with hierarchical division and advanced grouping. 2. Selective altitude filtering up to a specified threshold in meters AGL. 3. Restricting the extent based on a buffer layer or a flight mask. 4. Dynamic zone labeling and defining high-contrast highlights. The plugin requires a set of standard libraries to function properly. In Windows and OS X environments, QGIS installers provide them by default. In some Linux distributions, manual verification may be necessary. Before running the plugin, make sure that the 'requests' and 'urllib3' packages are installed in the QGIS Python interpreter environment.
-changelog=Pierwsze oficjalne wydanie stabilne (v.1.0). Pełna obsługa filtrowania stref, grup stref, maksymalnej wysokości (AGL) oraz buforowania przestrzennego. / First official stable release (v1.0). Full support for filtering zones, zone groups, maximum altitude (AGL), and spatial buffering.
+about=[PL]
+ Wtyczka pozawala na bezpośrednie pobieranie z oficjalnego interfejsu serwerowego PAŻP (api.dronemap.pansa.pl) pliku KML, obrazującego strefy przestrzeni powietrznej i strefy geograficzne BSP, konwersji w locie do zgrupowanych warstw tymczasowych wraz ze stylizacją. 
+ Pozwala na: 
+ 1. Pobieranie struktur z podziałem hierarchicznym i zaawansowanym grupowaniem. 
+  
+ 2.Selektywne filtrowanie wysokości do zadanego progu w metrach AGL. 
+ 
+ 3. Ograniczanie zasięgu na podstawie warstwy buforowej/maski lotów.
+ 
+ 4. Dynamiczne etykietowanie stref i definiowanie kontrastowych podświetleń. 
+ 
+ Wtyczka do poprawnego działania wymaga zestawu standardowych bibliotek. W środowiskach Windows i OS X instalatory QGIS dostarczają je domyślnie. W niektórych dystrybucjach Linux konieczna może być ich manualna weryfikacja. Przed uruchomieniem wtyczki upewnij się, że w środowisku interpreterów Pythona QGIS zainstalowane są pakiety: requests i urllib3 
+ 
+ [EN]
+ 
+ The plugin allows for direct download of KML files representing airspace structures and UAS geographical zones directly from the official PANSA server interface (api.dronemap.pansa.pl), with on-the-fly conversion into styled, grouped memory layers. It features:
+ 1. Downloading structures with hierarchical division and advanced grouping. 
+ 
+ 2. Selective altitude filtering up to a specified threshold in meters AGL. 
+ 
+ 3. Restricting the extent based on a buffer layer or a flight mask. 
+ 
+ 4. Dynamic zone labeling and defining high-contrast highlights. 
+ 
+ The plugin requires a set of standard libraries to function properly. In Windows and OS X environments, QGIS installers provide them by default. In some Linux distributions, manual verification may be necessary. Before running the plugin, make sure that the 'requests' and 'urllib3' packages are installed in the QGIS Python interpreter environment.
+changelog=Pierwsze oficjalne wydanie stabilne (v.1.1). Pełna obsługa filtrowania stref, grup stref, maksymalnej wysokości (AGL) oraz buforowania przestrzennego. / First official stable release (v1.1). Full support for filtering zones, zone groups, maximum altitude (AGL), and spatial buffering.
 experimental=False
 deprecated=False
 tags=pansa,pażp,dronemap,uav,bsp,strefy,lotnictwo,airspace,gis
