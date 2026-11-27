@@ -47,7 +47,7 @@ STRUKTURA_GRUP = {
 
 I18N = {
     "pl": {
-        "title": "PANSA DroneMap Downloader v1.1",
+        "title": "PANSA DroneMap Downloader v1.2",
         "header": "<h2>Panel Pobierania Stref Przestrzeni Powietrznej i Stref Geograficznych PAŻP</h2>",
         "settings_tip": "Ustawienia klucza API",
         "info_tip": "Instrukcja i objaśnienia wtyczki",
@@ -75,6 +75,8 @@ I18N = {
         "err_step1_msg": "Nie udało się uzyskać tokenu sesyjnego.\nUpewnij się, że klucz API w ustawieniach (⚙) jest poprawny.\n\nSzczegóły: {e}",
         "err_step2_title": "Błąd Pobierania Danych (Krok 2)",
         "err_step2_msg": "Błąd podczas pobierania pliku KML z serwera PAŻP.\nSprawdź połączenie sieciowe.\n\nSzczegóły: {e}",
+        "warn_500_title": "Błąd serwera 500 – pobieranie bez filtracji",
+        "warn_500_msg": "Serwer PAŻP zwrócił błąd 500 (Internal Server Error) dla zapytania z filtracją:\n\n{url}\n\nZ tego powodu wtyczka pobierze całość stref jednym, uproszczonym zapytaniem (bez filtrowania po stronie serwera):\n\n{full_url}\n\nWybrane klasy stref, maksymalna wysokość i maska zostaną zastosowane lokalnie, już po pobraniu danych.",
         "err_step3_title": "Błąd Formatowania XML (Krok 3)",
         "err_step3_msg": "Pobrana treść nie jest poprawnym plikiem XML/KML.\nByć może serwer PAŻP zwrócił komunikat o błędzie systemowym.\n\nSzczegóły: {e}",
         "err_step3_empty": "Serwer PAŻP nie zwrócił żadnych obiektów przestrzennych dla wybranych filtrów.",
@@ -103,7 +105,7 @@ I18N = {
                     "<b>Zastrzeżenie prawne (Disclaimer)</b>:<br><br>Właścicielem oraz nadrzędnym administratorem udostępnianych danych o strukturach przestrzeni powietrznej i strefach geograficznych UAS jest Polska Agencja Żeglugi Powietrznej (PAŻP/PANSA). Skrypt/wtyczka pełni wyłącznie funkcję narzędzia integrującego i wizualizującego dane pobierane w czasie rzeczywistym z publicznych interfejsów API DroneMap za pomocą oprogramowania QGIS.<br>Autor wtyczki nie rości sobie żadnych praw autorskich do prezentowanych struktur przestrzennych, ani nie ponosi żadnej odpowiedzialności za aktualność, kompletność, błędy w danych serwerowych oraz za jakiekolwiek bezpośrednie lub pośrednie następstwa ich użycia w planowaniu i wykonywaniu operacji bezzałogowych statków powietrznych (BSP). Dane pobierane przez narzędzie mają charakter wyłącznie informacyjny i poglądowy. Przed każdym lotem operator BSP ma bezwzględny obowiązek zweryfikować stan przestrzeni powietrznej oraz uzyskać wymagane zgody/warunki lotu w oficjalnych systemach operacyjnych PAŻP (np. DroneTower/PansaUTM lub bezpośrednio w ASM1/AMC)."
     },
     "en": {
-        "title": "PANSA DroneMap Downloader v1.1",
+        "title": "PANSA DroneMap Downloader v1.2",
         "header": "<h2>PANSA Airspace and UAS Geozones Downloader Panel</h2>",
         "settings_tip": "API Key Settings",
         "info_tip": "Plugin Instructions and Explanations",
@@ -131,6 +133,8 @@ I18N = {
         "err_step1_msg": "Failed to obtain session token.\nMake sure the API Key in settings (⚙) is correct.\n\nDetails: {e}",
         "err_step2_title": "Data Download Error (Step 2)",
         "err_step2_msg": "Error downloading KML file from PANSA server.\nCheck your network connection.\n\nDetails: {e}",
+        "warn_500_title": "Server error 500 – downloading without filtering",
+        "warn_500_msg": "The PANSA server returned error 500 (Internal Server Error) for the filtered request:\n\n{url}\n\nBecause of this, the plugin will download all zones with a single simplified request (no server-side filtering):\n\n{full_url}\n\nSelected zone classes, maximum altitude and the mask will be applied locally after the download.",
         "err_step3_title": "XML Format Error (Step 3)",
         "err_step3_msg": "Downloaded content is not a valid XML/KML file.\nPANSA server might have returned a system error.\n\nDetails: {e}",
         "err_step3_empty": "PANSA server returned no spatial objects for the selected filters.",
@@ -689,8 +693,18 @@ def pobierz_oraz_rozbij_strefy(user_max_alt, wybrane_klasy, layer_id, offset_m, 
     api_alt_param = 3000 if disable_filter else user_max_alt
     url_kml = f"https://api.dronemap.pansa.pl/v1/kml/filtered?extrude=false&types={typy_str}&max={api_alt_param}"
 
+    url_kml_full = "https://api.dronemap.pansa.pl/v1/kml?extrude=false"
+
     try:
         response_kml = session.get(url_kml, verify=False, timeout=60)
+        if response_kml.status_code == 500:
+            # Fallback: serwer nie radzi sobie z endpointem /filtered -> pobierz całość
+            # bez filtracji; filtrowanie klas/wysokości/maski odbywa się lokalnie niżej.
+            QMessageBox.warning(
+                None, I18N[lang]["warn_500_title"],
+                I18N[lang]["warn_500_msg"].format(url=url_kml, full_url=url_kml_full)
+            )
+            response_kml = session.get(url_kml_full, verify=False, timeout=120)
         response_kml.raise_for_status()
         kml_content = response_kml.content.decode('utf-8')
     except Exception as e:
@@ -747,6 +761,17 @@ def pobierz_oraz_rozbij_strefy(user_max_alt, wybrane_klasy, layer_id, offset_m, 
         if not disable_filter and min_m > user_max_alt:
             continue
 
+        gui_key = zone_type
+        if zone_type in ["DRA-P", "ATZ1KM", "ATZ6KM", "CTR1KM", "CTR6KM", "MCTR2KM"]:
+            gui_key = "DRAP"
+        elif zone_type == "DRA-R":
+            gui_key = "DRAR"
+        elif zone_type == "DRA-I":
+            gui_key = "DRAI"
+        # Lokalna filtracja klas (konieczna w trybie fallback, nieszkodliwa w trybie normalnym)
+        if gui_key not in wybrane_klasy:
+            continue
+
         geom = parse_kml_geometry_v32(pm)
         if geom and not geom.isEmpty():
             if wirtualny_bufor_geom and not geom.intersects(wirtualny_bufor_geom):
@@ -758,13 +783,6 @@ def pobierz_oraz_rozbij_strefy(user_max_alt, wybrane_klasy, layer_id, offset_m, 
                 attributes.get("Min", "0 ft"), attributes.get("Max", "0 ft"),
                 round(min_m, 1), parse_altitude_to_meters(attributes.get("Max", "0 ft"))
             ])
-            gui_key = zone_type
-            if zone_type in ["DRA-P", "ATZ1KM", "ATZ6KM", "CTR1KM", "CTR6KM", "MCTR2KM"]:
-                gui_key = "DRAP"
-            elif zone_type == "DRA-R":
-                gui_key = "DRAR"
-            elif zone_type == "DRA-I":
-                gui_key = "DRAI"
 
             if gui_key not in layer_features:
                 layer_features[gui_key] = []
@@ -831,7 +849,7 @@ class PANSADroneMapDownloaderPlugin:
 
         self.action = QAction(
             icon,
-            "PANSA DroneMap Downloader v1.1",
+            "PANSA DroneMap Downloader v1.2",
             self.iface.mainWindow()
         )
         self.action.triggered.connect(self.run)
