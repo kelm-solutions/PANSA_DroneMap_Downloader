@@ -11,17 +11,22 @@ from qgis.core import (
     QgsCoordinateReferenceSystem, QgsFillSymbol,
     QgsFeature, QgsGeometry, QgsFields, QgsField, QgsPointXY,
     QgsPalLayerSettings, QgsTextFormat, QgsTextBufferSettings,
-    QgsVectorLayerSimpleLabeling, QgsSingleSymbolRenderer
+    QgsVectorLayerSimpleLabeling, QgsSingleSymbolRenderer, QgsVectorFileWriter
 )
 from qgis.PyQt.QtCore import QVariant, Qt, QXmlStreamReader
 from qgis.PyQt.QtGui import QFont, QColor, QIntValidator, QIcon
 from qgis.PyQt.QtWidgets import (
     QDialog, QVBoxLayout, QHBoxLayout, QCheckBox, QLineEdit,
     QSlider, QLabel, QPushButton,
-    QScrollArea, QWidget, QGroupBox, QGridLayout, QComboBox, QMessageBox, QStyle, QStyleOptionSlider, QAction
+    QScrollArea, QWidget, QGroupBox, QGridLayout, QComboBox, QMessageBox, QStyle, QStyleOptionSlider, QAction,
+    QRadioButton, QFileDialog
 )
 
 urllib3.disable_warnings(urllib3.exceptions.InsecureRequestWarning)
+
+# Enum holders (scoped in newer QGIS, flat in older ones)
+_WRITER_ERR = getattr(QgsVectorFileWriter, "WriterError", QgsVectorFileWriter)
+_WRITER_ACT = getattr(QgsVectorFileWriter, "ActionOnExistingFile", QgsVectorFileWriter)
 
 KOLORY_STREF = {
     "CTR": (0, 93, 163), "TMA": (30, 144, 255), "ATZ": (70, 130, 180),
@@ -39,9 +44,12 @@ STRUKTURA_GRUP = {
     "G4": ["DRAP", "DRAR", "DRAI", "RPA", "AREA", "NW"]
 }
 
+TABLE_PREFIX = {"G1": "1_Lotniskowe", "G2": "2_Stale", "G3": "3_Elastyczne", "G4": "4_Geograficzne"}
+
+
 I18N = {
     "pl": {
-        "title": "PANSA DroneMap Downloader v1.2.1",
+        "title": "PANSA DroneMap Downloader v1.3",
         "header": "<h2>Panel Pobierania Stref Przestrzeni Powietrznej i Stref Geograficznych PAŻP</h2>",
         "settings_tip": "Ustawienia klucza API",
         "info_tip": "Instrukcja i objaśnienia wtyczki",
@@ -69,8 +77,28 @@ I18N = {
         "err_step1_msg": "Nie udało się uzyskać tokenu sesyjnego.\nUpewnij się, że klucz API w ustawieniach (⚙) jest poprawny.\n\nSzczegóły: {e}",
         "err_step2_title": "Błąd Pobierania Danych (Krok 2)",
         "err_step2_msg": "Błąd podczas pobierania pliku KML z serwera PAŻP.\nSprawdź połączenie sieciowe.\n\nSzczegóły: {e}",
+        "out_title": "Sposób zapisu wyniku",
+        "out_temp": "Warstwy tymczasowe (tylko w projekcie, znikną po zamknięciu QGIS)",
+        "out_gpkg": "Zapisz od razu do GeoPackage (warstwy wraz ze stylami; nazwa pliku nadawana automatycznie)",
+        "out_path_ph": "Folder zapisu pliku .gpkg...",
+        "out_browse": "Wybierz…",
+        "out_browse_title": "Wybierz folder zapisu GeoPackage",
+        "out_no_path_title": "Brak folderu",
+        "out_no_path": "Wskaż istniejący folder, do którego ma zostać zapisany plik GeoPackage (.gpkg).",
+        "out_exists_title": "Plik już istnieje",
+        "out_exists_msg": "Plik:\n{path}\n\njuż istnieje i zostanie w całości zastąpiony. Wszystkie warstwy znajdujące się obecnie w tym pliku zostaną usunięte. Kontynuować?",
+        "out_err_title": "Błąd zapisu GeoPackage",
+        "out_err_msg": "Nie udało się zapisać warstwy {layer} do GeoPackage.\n\nSzczegóły: {e}",
+        "out_style_warn_title": "Style nie zostały zapisane",
+        "out_style_warn": "Warstwy zapisano w GeoPackage, ale nie udało się zapisać stylu dla: {layers}\n\nSzczegóły: {e}",
+        "out_in_use_title": "Plik jest używany w projekcie",
+        "out_in_use_msg": "Plik:\n{path}\n\njest już otwarty w bieżącym projekcie QGIS (warstw: {n}).\nAby go nadpisać, te warstwy muszą zostać usunięte z projektu. Usunąć je i kontynuować?",
+        "out_locked_title": "Nie można nadpisać pliku",
+        "out_locked_msg": "Nie udało się zastąpić pliku:\n{path}\n\nPlik jest prawdopodobnie otwarty w innym programie lub projekcie QGIS. Zamknij go albo ponów pobieranie za minutę (nazwa pliku zawiera godzinę).\n\nSzczegóły: {e}",
+        "out_done_title": "Zapisano w GeoPackage",
+        "out_done_msg": "Strefy zapisano w pliku:\n{path}\n\nStyle warstw zapisano w pliku jako domyślne.\nNazwy tabel zaczynają się od kategorii strefy (np. 1_Lotniskowe_CTR).",
         "warn_500_title": "Błąd serwera 500 – pobieranie bez filtracji",
-        "warn_500_msg": "Serwer PAŻP zwrócił błąd 500 (Internal Server Error) dla zapytania z filtracją:\n\n{url}\n\nZ tego powodu wtyczka pobierze całość stref jednym, uproszczonym zapytaniem (bez filtrowania po stronie serwera):\n\n{full_url}\n\nWybrane klasy stref, maksymalna wysokość i maska zostaną zastosowane lokalnie, już po pobraniu danych.",
+        "warn_500_msg": "Serwer PAŻP zwrócił błąd 500 (Internal Server Error) przy pobieraniu stref z filtracją.\n\nZ tego powodu wtyczka pobierze wszystkie strefy bez filtracji po stronie serwera.\n\nWybrane klasy stref, maksymalna wysokość i maska zostaną zastosowane lokalnie, już po pobraniu danych.",
         "err_step3_title": "Błąd Formatowania XML (Krok 3)",
         "err_step3_msg": "Pobrana treść nie jest poprawnym plikiem XML/KML.\nByć może serwer PAŻP zwrócił komunikat o błędzie systemowym.\n\nSzczegóły: {e}",
         "err_step3_empty": "Serwer PAŻP nie zwrócił żadnych obiektów przestrzennych dla wybranych filtrów.",
@@ -96,10 +124,11 @@ I18N = {
                     "3. <b>Maksymalna wysokość:</b> Określ maksymalną wysokość w metrach, do której mają zostać pobrane zaznaczone strefy.<br><br>"
                     "4. <b>Zasięg przestrzenny:</b> Możesz ograniczyć zakres pobierania do maski / bufora. W tym celu użyj warstwy poligonowej (wcześniej utworzonej) - wszystkie zaznaczone wcześniej strefy, które przecinają się z tym zakresem, zostaną pobrane. Możesz zwiększyć offset od granic bufora, aby zobaczyć szerszy kontekst.<br><br>"
                     "5. <b>Etykiety w QGIS:</b> Po przybliżeniu się do skali mniejszej niż 1:100 000 wyświetlane są nazwy stref, ich kategorie oraz zasięgi pionowe.<br><br>"
+                    "6. <b>Sposób zapisu:</b> Wyniki można pozostawić jako warstwy tymczasowe albo zapisać od razu do pliku GeoPackage. Wskazujesz tylko folder - plik dostaje nazwę automatycznie (PANSA_data_godzina_do120m.gpkg) i zawsze jest tworzony od nowa. W GeoPackage każda klasa stref trafia do osobnej tabeli, której nazwa zaczyna się od kategorii (1_Lotniskowe_, 2_Stale_, 3_Elastyczne_, 4_Geograficzne_), a style i etykiety są zapisane jako domyślne style warstw. Struktura grup jest odtworzona w projekcie QGIS.<br><br>"
                     "<b>Zastrzeżenie prawne (Disclaimer)</b>:<br><br>Właścicielem oraz nadrzędnym administratorem udostępnianych danych o strukturach przestrzeni powietrznej i strefach geograficznych UAS jest Polska Agencja Żeglugi Powietrznej (PAŻP/PANSA). Skrypt/wtyczka pełni wyłącznie funkcję narzędzia integrującego i wizualizującego dane pobierane w czasie rzeczywistym z publicznych interfejsów API DroneMap za pomocą oprogramowania QGIS.<br>Autor wtyczki nie rości sobie żadnych praw autorskich do prezentowanych struktur przestrzennych, ani nie ponosi żadnej odpowiedzialności za aktualność, kompletność, błędy w danych serwerowych oraz za jakiekolwiek bezpośrednie lub pośrednie następstwa ich użycia w planowaniu i wykonywaniu operacji bezzałogowych statków powietrznych (BSP). Dane pobierane przez narzędzie mają charakter wyłącznie informacyjny i poglądowy. Przed każdym lotem operator BSP ma bezwzględny obowiązek zweryfikować stan przestrzeni powietrznej oraz uzyskać wymagane zgody/warunki lotu w oficjalnych systemach operacyjnych PAŻP (np. DroneTower/PansaUTM lub bezpośrednio w ASM1/AMC)."
     },
     "en": {
-        "title": "PANSA DroneMap Downloader v1.2.1",
+        "title": "PANSA DroneMap Downloader v1.3",
         "header": "<h2>PANSA Airspace and UAS Geozones Downloader Panel</h2>",
         "settings_tip": "API Key Settings",
         "info_tip": "Plugin Instructions and Explanations",
@@ -127,8 +156,28 @@ I18N = {
         "err_step1_msg": "Failed to obtain session token.\nMake sure the API Key in settings (⚙) is correct.\n\nDetails: {e}",
         "err_step2_title": "Data Download Error (Step 2)",
         "err_step2_msg": "Error downloading KML file from PANSA server.\nCheck your network connection.\n\nDetails: {e}",
+        "out_title": "Output mode",
+        "out_temp": "Temporary layers (project only, lost when QGIS is closed)",
+        "out_gpkg": "Save directly to GeoPackage (layers with styles; file name assigned automatically)",
+        "out_path_ph": "Folder for the .gpkg file...",
+        "out_browse": "Browse…",
+        "out_browse_title": "Select GeoPackage output folder",
+        "out_no_path_title": "No folder",
+        "out_no_path": "Select an existing folder where the GeoPackage (.gpkg) file should be saved.",
+        "out_exists_title": "File already exists",
+        "out_exists_msg": "File:\n{path}\n\nalready exists and will be replaced entirely. All layers currently stored in this file will be deleted. Continue?",
+        "out_err_title": "GeoPackage Write Error",
+        "out_err_msg": "Failed to save layer {layer} to GeoPackage.\n\nDetails: {e}",
+        "out_style_warn_title": "Styles not saved",
+        "out_style_warn": "Layers were saved to the GeoPackage, but saving the style failed for: {layers}\n\nDetails: {e}",
+        "out_in_use_title": "File is in use in the project",
+        "out_in_use_msg": "File:\n{path}\n\nis already open in the current QGIS project (layers: {n}).\nThese layers must be removed from the project to overwrite it. Remove them and continue?",
+        "out_locked_title": "Cannot overwrite file",
+        "out_locked_msg": "Failed to replace file:\n{path}\n\nIt is probably open in another program or QGIS project. Close it, or retry in a minute (the file name contains the time).\n\nDetails: {e}",
+        "out_done_title": "Saved to GeoPackage",
+        "out_done_msg": "Zones were saved to:\n{path}\n\nLayer styles were stored in the file as defaults.\nTable names start with the zone category (e.g. 1_Lotniskowe_CTR).",
         "warn_500_title": "Server error 500 – downloading without filtering",
-        "warn_500_msg": "The PANSA server returned error 500 (Internal Server Error) for the filtered request:\n\n{url}\n\nBecause of this, the plugin will download all zones with a single simplified request (no server-side filtering):\n\n{full_url}\n\nSelected zone classes, maximum altitude and the mask will be applied locally after the download.",
+        "warn_500_msg": "The PANSA server returned error 500 (Internal Server Error) while downloading the filtered zones.\n\nBecause of this, the plugin will download all zones without server-side filtering.\n\nSelected zone classes, maximum altitude and the mask will be applied locally after the download.",
         "err_step3_title": "XML Format Error (Step 3)",
         "err_step3_msg": "Downloaded content is not a valid XML/KML file.\nPANSA server might have returned a system error.\n\nDetails: {e}",
         "err_step3_empty": "PANSA server returned no spatial objects for the selected filters.",
@@ -154,6 +203,7 @@ I18N = {
                     "3. <b>Maximum Altitude:</b> Define the maximum altitude in meters up to which the selected zones should be retrieved.<br><br>"
                     "4. <b>Spatial Coverage:</b> You can limit the download area using a polygon mask / buffer layer. All previously checked zones intersecting this geometry will be imported. You can add a buffer offset to retain more geographic context.<br><br>"
                     "5. <b>QGIS Map Labels:</b> Zooming closer than 1:100,000 activates the dynamic labeling showcasing zone names, categories, and vertical limits.<br><br>"
+                    "6. <b>Output mode:</b> Results can be kept as temporary layers or saved straight to a GeoPackage file. You only select a folder - the file is named automatically (PANSA_date_time_up-to-120m style, e.g. PANSA_2026-11-27_23_38_do120m.gpkg) and is always created from scratch. In the GeoPackage each zone class goes to its own table whose name starts with the category (1_Lotniskowe_, 2_Stale_, 3_Elastyczne_, 4_Geograficzne_), and styles and labels are stored as the layers' default styles. The group structure is recreated in the QGIS project.<br><br>"
                     "<b>Legal Disclaimer</b>:<br><br>The primary owner and administrator of the provided data regarding airspace structures and UAS geographical zones is the Polish Air Navigation Services Agency (PAŻP/PANSA). This script/plugin functions solely as an integration and visualization tool for data retrieved in real-time from the public DroneMap API interfaces using QGIS software.<br>The author of this plugin claims no copyright over the presented spatial structures and assumes no liability or responsibility for the accuracy, completeness, server data errors, or any direct or indirect consequences arising from the use of this data in planning and executing Unmanned Aircraft System (UAS / drone) operations. The data retrieved by this tool is for informational and reference purposes only. Prior to every flight, the UAS operator is strictly required to verify the actual airspace status and obtain all mandatory approvals/flight conditions within the official operational systems of PANSA (e.g., DroneTower/PansaUTM or directly via ASM1/AMC)."
     }
 }
@@ -194,7 +244,7 @@ class DronemapModernDialog(QDialog):
         self.pansa_api_key = "4b705300-8dfa-11ee-b9d1-0242ac120002"
         self.is_updating_switches = False
 
-        self.resize(750, 860)
+        self.resize(750, 940)
 
         self.setStyleSheet("""
             QDialog { background-color: #f8f9fa; }
@@ -208,6 +258,7 @@ class DronemapModernDialog(QDialog):
             QComboBox { padding: 5px; border: 1px solid #ccc; border-radius: 4px; background: white; font-size: 12px; }
             QComboBox QAbstractItemView { selection-background-color: #dee2e6; selection-color: #333333; background-color: white; color: #333333; }
             QCheckBox { font-family: 'Segoe UI', Arial; font-size: 12px; color: #333333; }
+            QRadioButton { font-family: 'Segoe UI', Arial; font-size: 12px; color: #333333; }
 
             QCheckBox#GroupMasterCheckbox {
                 font-size: 14px;
@@ -381,6 +432,25 @@ class DronemapModernDialog(QDialog):
         self.geo_box.setLayout(geo_layout)
         self.main_layout.addWidget(self.geo_box)
 
+        self.out_box = QGroupBox()
+        out_layout = QGridLayout()
+        self.rb_temp = QRadioButton()
+        self.rb_gpkg = QRadioButton()
+        self.rb_temp.setChecked(True)
+        self.txt_gpkg_path = QLineEdit()
+        self.btn_browse = QPushButton()
+        self.txt_gpkg_path.setEnabled(False)
+        self.btn_browse.setEnabled(False)
+        out_layout.addWidget(self.rb_temp, 0, 0, 1, 2)
+        out_layout.addWidget(self.rb_gpkg, 1, 0, 1, 2)
+        out_layout.addWidget(self.txt_gpkg_path, 2, 0)
+        out_layout.addWidget(self.btn_browse, 2, 1)
+        out_layout.setColumnStretch(0, 1)
+        self.out_box.setLayout(out_layout)
+        self.main_layout.addWidget(self.out_box)
+        self.rb_gpkg.toggled.connect(self.on_output_mode_toggled)
+        self.btn_browse.clicked.connect(self.browse_gpkg)
+
         self.btn_run = QPushButton()
         self.btn_run.setStyleSheet("""
             QPushButton {
@@ -460,6 +530,11 @@ class DronemapModernDialog(QDialog):
         self.geo_box.setTitle(I18N[lang]["geo_title"])
         self.lbl_geo_mask.setText(I18N[lang]["geo_mask"])
         self.lbl_geo_offset.setText(I18N[lang]["geo_offset"])
+        self.out_box.setTitle(I18N[lang]["out_title"])
+        self.rb_temp.setText(I18N[lang]["out_temp"])
+        self.rb_gpkg.setText(I18N[lang]["out_gpkg"])
+        self.txt_gpkg_path.setPlaceholderText(I18N[lang]["out_path_ph"])
+        self.btn_browse.setText(I18N[lang]["out_browse"])
 
         current_idx = self.combo_layers.currentIndex()
         self.combo_layers.clear()
@@ -471,6 +546,18 @@ class DronemapModernDialog(QDialog):
             self.combo_layers.setCurrentIndex(current_idx)
 
         self.btn_run.setText(I18N[lang]["btn_run"])
+
+    def on_output_mode_toggled(self, checked):
+        self.txt_gpkg_path.setEnabled(checked)
+        self.btn_browse.setEnabled(checked)
+
+    def browse_gpkg(self):
+        path = QFileDialog.getExistingDirectory(
+            self, I18N[self.current_lang]["out_browse_title"],
+            self.txt_gpkg_path.text()
+        )
+        if path:
+            self.txt_gpkg_path.setText(path)
 
     def open_settings(self):
         dlg = ApiKeyConfigDialog(self.pansa_api_key, self.current_lang, self)
@@ -542,13 +629,21 @@ class DronemapModernDialog(QDialog):
         except ValueError:
             offset_m = 0.0
 
+        output_gpkg = None
+        if self.rb_gpkg.isChecked():
+            out_dir = self.txt_gpkg_path.text().strip()
+            if not out_dir or not os.path.isdir(out_dir):
+                QMessageBox.warning(self, I18N[lang]["out_no_path_title"], I18N[lang]["out_no_path"])
+                return
+            output_gpkg = out_dir  # folder; the file name is generated at download time
+
         self.btn_run.setEnabled(False)
         self.btn_run.setText(I18N[lang]["btn_running"])
         self.btn_settings.setEnabled(False)
         self.btn_lang.setEnabled(False)
         self.repaint()
 
-        sukces = pobierz_oraz_rozbij_strefy(max_alt, wybrane_klasy, layer_id, offset_m, show_fir, self.pansa_api_key, lang)
+        sukces = pobierz_oraz_rozbij_strefy(max_alt, wybrane_klasy, layer_id, offset_m, show_fir, self.pansa_api_key, lang, output_gpkg)
         if sukces:
             self.accept()
         else:
@@ -569,11 +664,11 @@ def aplikuj_styl_i_etykiety_v32(vlayer, klasa, lang):
     label_type_field = "Typ" if lang == "pl" else "Type"
     settings = QgsPalLayerSettings()
     settings.isExpression = True
-    settings.fieldName = f"Nazwa || '\\n(' || {label_type_field} || ', ' || Min_Raw || ' - ' || Max_Raw || ')'"
+    label_name_field = I18N[lang]["field_name"]
+    settings.fieldName = f"\"{label_name_field}\" || '\\n(' || {label_type_field} || ', ' || Min_Raw || ' - ' || Max_Raw || ')'"
 
     text_format = QgsTextFormat()
-    waga_bold = QFont.Weight.Bold if hasattr(QFont, 'Weight') else QFont.Bold
-    text_format.setFont(QFont("Segoe UI", 9, waga_bold))
+    text_format.setFont(QFont("Segoe UI", 9, QFont.Weight.Bold))
     text_format.setColor(QColor(rgb[0], rgb[1], rgb[2]))
 
     luminance = (0.299 * rgb[0] + 0.587 * rgb[1] + 0.114 * rgb[2])
@@ -594,7 +689,7 @@ def aplikuj_styl_i_etykiety_v32(vlayer, klasa, lang):
     html_tip = (
         f"<div style='font-family: \"Segoe UI\", sans-serif; font-size: 12px; padding: 4px; "
         f"background-color: #ffffff; border: 1px solid #ccc; border-radius: 4px; color: #333;'>"
-        f"<b>[% \"Nazwa\" %]</b><br/>"
+        f"<b>[% \"{label_name_field}\" %]</b><br/>"
         f"<span style='color: #666;'>{lbl_type}: [% \"{lbl_type}\" %] | {lbl_range}: [% \"Min_Raw\" %] - [% \"Max_Raw\" %]</span>"
         f"</div>"
     )
@@ -700,7 +795,121 @@ def parse_kml_geometry_v32(coords_text):
     return None
 
 
-def pobierz_oraz_rozbij_strefy(user_max_alt, wybrane_klasy, layer_id, offset_m, show_fir, api_key_to_use, lang):
+def _norm_path(p):
+    return os.path.normcase(os.path.abspath(p))
+
+
+def usun_puste_grupy(groups):
+    """Removes the given layer-tree groups (and their parents, going up) when they
+    have become empty. Groups that still contain something are left alone."""
+    def depth(g):
+        d = 0
+        while g.parent() is not None:
+            g, d = g.parent(), d + 1
+        return d
+
+    try:
+        ordered = sorted(groups, key=depth, reverse=True)  # deepest first
+    except RuntimeError:
+        return
+    for grp in ordered:
+        try:
+            while grp is not None and grp.parent() is not None and len(grp.children()) == 0:
+                parent = grp.parent()
+                parent.removeChildNode(grp)
+                grp = parent
+        except RuntimeError:
+            continue  # node already deleted together with its parent
+
+
+def przygotuj_plik_gpkg(gpkg_path, lang):
+    """Prepares an empty target: asks before replacing an existing file, removes
+    project layers that use it and deletes the old file (+ -wal/-shm).
+    Returns True when the path is free to write."""
+    if not os.path.exists(gpkg_path):
+        return True
+
+    reply = QMessageBox.question(
+        None, I18N[lang]["out_exists_title"],
+        I18N[lang]["out_exists_msg"].format(path=gpkg_path),
+        QMessageBox.StandardButton.Yes | QMessageBox.StandardButton.No,
+        QMessageBox.StandardButton.No
+    )
+    if reply != QMessageBox.StandardButton.Yes:
+        return False
+
+    target = _norm_path(gpkg_path)
+    in_use = [
+        lyr.id() for lyr in QgsProject.instance().mapLayers().values()
+        if _norm_path(lyr.source().split("|")[0]) == target
+    ]
+    if in_use:
+        reply = QMessageBox.question(
+            None, I18N[lang]["out_in_use_title"],
+            I18N[lang]["out_in_use_msg"].format(path=gpkg_path, n=len(in_use)),
+            QMessageBox.StandardButton.Yes | QMessageBox.StandardButton.No,
+            QMessageBox.StandardButton.No
+        )
+        if reply != QMessageBox.StandardButton.Yes:
+            return False
+        root = QgsProject.instance().layerTreeRoot()
+        parent_groups = []
+        for lid in in_use:
+            node = root.findLayer(lid)
+            if node is not None and node.parent() is not None:
+                p = node.parent()
+                if p is not root and all(p is not g for g in parent_groups):
+                    parent_groups.append(p)
+        QgsProject.instance().removeMapLayers(in_use)
+        usun_puste_grupy(parent_groups)  # no empty group/subgroup shells left behind
+
+    try:
+        for suffix in ("", "-wal", "-shm"):
+            if os.path.exists(gpkg_path + suffix):
+                os.remove(gpkg_path + suffix)
+    except OSError as e:
+        QMessageBox.critical(
+            None, I18N[lang]["out_locked_title"],
+            I18N[lang]["out_locked_msg"].format(path=gpkg_path, e=e)
+        )
+        return False
+    return True
+
+
+def zapisz_warstwe_do_gpkg(mem_layer, gpkg_path, table_name, lyr_name, group_title, g_key, lang):
+    """Writes a memory layer to a GeoPackage table, reloads it from the file,
+    applies style/labels and stores the style in the GeoPackage (layer_styles).
+    Returns (layer or None, error_text, style_error_text)."""
+    options = QgsVectorFileWriter.SaveVectorOptions()
+    options.driverName = "GPKG"
+    options.layerName = table_name
+    options.fileEncoding = "UTF-8"
+    options.layerOptions = [f"IDENTIFIER={table_name}", f"DESCRIPTION={group_title}"]
+    # The file is always created from scratch (przygotuj_plik_gpkg removed any old
+    # one), so the first table creates it and the following ones are added to it.
+    if os.path.exists(gpkg_path):
+        options.actionOnExistingFile = _WRITER_ACT.CreateOrOverwriteLayer
+    else:
+        options.actionOnExistingFile = _WRITER_ACT.CreateOrOverwriteFile
+
+    res = QgsVectorFileWriter.writeAsVectorFormatV3(
+        mem_layer, gpkg_path, QgsProject.instance().transformContext(), options
+    )
+    if res[0] != _WRITER_ERR.NoError:
+        return None, str(res[1]), ""
+
+    gpkg_layer = QgsVectorLayer(f"{gpkg_path}|layername={table_name}", lyr_name, "ogr")
+    if not gpkg_layer.isValid():
+        return None, f"Cannot load table {table_name} from {gpkg_path}", ""
+
+    aplikuj_styl_i_etykiety_v32(gpkg_layer, g_key, lang)
+    style_err = gpkg_layer.saveStyleToDatabase(lyr_name, group_title, True, "")
+    if isinstance(style_err, tuple):
+        style_err = style_err[0]
+    return gpkg_layer, "", str(style_err or "")
+
+
+def pobierz_oraz_rozbij_strefy(user_max_alt, wybrane_klasy, layer_id, offset_m, show_fir, api_key_to_use, lang, output_gpkg=None):
     disable_filter = (user_max_alt >= 500)
     session = requests.Session()
     session.headers.update({
@@ -744,7 +953,7 @@ def pobierz_oraz_rozbij_strefy(user_max_alt, wybrane_klasy, layer_id, offset_m, 
             # bez filtracji; filtrowanie klas/wysokości/maski odbywa się lokalnie niżej.
             QMessageBox.warning(
                 None, I18N[lang]["warn_500_title"],
-                I18N[lang]["warn_500_msg"].format(url=url_kml, full_url=url_kml_full)
+                I18N[lang]["warn_500_msg"]
             )
             response_kml = session.get(url_kml_full, verify=False, timeout=120)
         response_kml.raise_for_status()
@@ -830,8 +1039,16 @@ def pobierz_oraz_rozbij_strefy(user_max_alt, wybrane_klasy, layer_id, offset_m, 
         QMessageBox.warning(None, I18N[lang]["err_step4_empty_title"], I18N[lang]["err_step4_empty"])
         return False
 
+    now = datetime.now()
+    gpkg_file = None
+    if output_gpkg:
+        tag = ("pelna" if lang == "pl" else "full") if disable_filter else f"do{user_max_alt}m"
+        gpkg_file = os.path.join(output_gpkg, f"PANSA_{now.strftime('%Y-%m-%d_%H_%M')}_{tag}.gpkg")
+        if not przygotuj_plik_gpkg(gpkg_file, lang):
+            return False
+
     root_group = QgsProject.instance().layerTreeRoot()
-    timestamp = datetime.now().strftime('%Y-%m-%d %H:%M:%S')
+    timestamp = now.strftime('%Y-%m-%d %H:%M:%S')
     suffix = I18N[lang]["root_suffix_all"] if disable_filter else I18N[lang]["root_suffix_val"].format(val=user_max_alt)
     group_name = I18N[lang]["root_group_name"].format(suffix=suffix, time=timestamp)
 
@@ -842,16 +1059,17 @@ def pobierz_oraz_rozbij_strefy(user_max_alt, wybrane_klasy, layer_id, offset_m, 
     pansa_group = pansa_group_clone
 
     fields = QgsFields()
-    fields.append(QgsField(I18N[lang]["field_name"], QVariant.Type(QVariant.String) if hasattr(QVariant, 'Type') else QVariant.String))
-    fields.append(QgsField("Typ", QVariant.Type(QVariant.String) if hasattr(QVariant, 'Type') else QVariant.String))
-    fields.append(QgsField("Type", QVariant.Type(QVariant.String) if hasattr(QVariant, 'Type') else QVariant.String))
-    fields.append(QgsField(I18N[lang]["field_rest"], QVariant.Type(QVariant.String) if hasattr(QVariant, 'Type') else QVariant.String))
-    fields.append(QgsField("Min_Raw", QVariant.Type(QVariant.String) if hasattr(QVariant, 'Type') else QVariant.String))
-    fields.append(QgsField("Max_Raw", QVariant.Type(QVariant.String) if hasattr(QVariant, 'Type') else QVariant.String))
-    fields.append(QgsField("Min_m", QVariant.Type(QVariant.Double) if hasattr(QVariant, 'Type') else QVariant.Double))
-    fields.append(QgsField("Max_m", QVariant.Type(QVariant.Double) if hasattr(QVariant, 'Type') else QVariant.Double))
+    fields.append(QgsField(I18N[lang]["field_name"], QVariant.String))
+    fields.append(QgsField("Typ", QVariant.String))
+    fields.append(QgsField("Type", QVariant.String))
+    fields.append(QgsField(I18N[lang]["field_rest"], QVariant.String))
+    fields.append(QgsField("Min_Raw", QVariant.String))
+    fields.append(QgsField("Max_Raw", QVariant.String))
+    fields.append(QgsField("Min_m", QVariant.Double))
+    fields.append(QgsField("Max_m", QVariant.Double))
     crs = QgsCoordinateReferenceSystem("EPSG:4326")
 
+    style_errors = []
     for g_id, skroty_stref in STRUKTURA_GRUP.items():
         aktywne_warstwy = {k: layer_features[k] for k in skroty_stref if k in layer_features}
         if aktywne_warstwy:
@@ -866,9 +1084,40 @@ def pobierz_oraz_rozbij_strefy(user_max_alt, wybrane_klasy, layer_id, offset_m, 
                     f.setAttributes([orig_attrs[0], orig_attrs[1], orig_attrs[1], orig_attrs[2], orig_attrs[3], orig_attrs[4], orig_attrs[5], orig_attrs[6]])
                 lyr.dataProvider().addFeatures(features)
                 lyr.updateExtents()
-                QgsProject.instance().addMapLayer(lyr, False)
-                sub_group.addLayer(lyr)
-                aplikuj_styl_i_etykiety_v32(lyr, g_key, lang)
+                if gpkg_file:
+                    table_name = f"{TABLE_PREFIX[g_id]}_{g_key}"
+                    gpkg_lyr, err_txt, style_err = zapisz_warstwe_do_gpkg(
+                        lyr, gpkg_file, table_name, lyr_name,
+                        I18N[lang][g_id], g_key, lang
+                    )
+                    if gpkg_lyr is None:
+                        QMessageBox.critical(
+                            None, I18N[lang]["out_err_title"],
+                            I18N[lang]["out_err_msg"].format(layer=table_name, e=err_txt)
+                        )
+                        return False
+                    if style_err:
+                        style_errors.append((table_name, style_err))
+                    QgsProject.instance().addMapLayer(gpkg_lyr, False)
+                    sub_group.addLayer(gpkg_lyr)
+                else:
+                    QgsProject.instance().addMapLayer(lyr, False)
+                    sub_group.addLayer(lyr)
+                    aplikuj_styl_i_etykiety_v32(lyr, g_key, lang)
+
+    if gpkg_file:
+        if style_errors:
+            QMessageBox.warning(
+                None, I18N[lang]["out_style_warn_title"],
+                I18N[lang]["out_style_warn"].format(
+                    layers=", ".join(n for n, _ in style_errors), e=style_errors[0][1]
+                )
+            )
+        else:
+            QMessageBox.information(
+                None, I18N[lang]["out_done_title"],
+                I18N[lang]["out_done_msg"].format(path=gpkg_file)
+            )
     return True
 
 
@@ -887,7 +1136,7 @@ class PANSADroneMapDownloaderPlugin:
 
         self.action = QAction(
             icon,
-            "PANSA DroneMap Downloader v1.2.1",
+            "PANSA DroneMap Downloader v1.3",
             self.iface.mainWindow()
         )
         self.action.triggered.connect(self.run)
