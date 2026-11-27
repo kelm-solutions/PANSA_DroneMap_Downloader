@@ -4,12 +4,6 @@ import os
 import requests
 import urllib3
 import re
-# Security: use the bundled defusedxml parser instead of the stdlib
-# xml.etree.ElementTree to protect against XML attacks (XXE, entity
-# expansion / "billion laughs", external DTD resolution) when parsing
-# KML content received from the network. API is a drop-in replacement
-# for xml.etree.ElementTree.fromstring, so no other code changes needed.
-from .defusedxml import ElementTree as ET
 from datetime import datetime
 
 from qgis.core import (
@@ -19,7 +13,7 @@ from qgis.core import (
     QgsPalLayerSettings, QgsTextFormat, QgsTextBufferSettings,
     QgsVectorLayerSimpleLabeling, QgsSingleSymbolRenderer
 )
-from qgis.PyQt.QtCore import QVariant, Qt
+from qgis.PyQt.QtCore import QVariant, Qt, QXmlStreamReader
 from qgis.PyQt.QtGui import QFont, QColor, QIntValidator, QIcon
 from qgis.PyQt.QtWidgets import (
     QDialog, QVBoxLayout, QHBoxLayout, QCheckBox, QLineEdit,
@@ -47,7 +41,7 @@ STRUKTURA_GRUP = {
 
 I18N = {
     "pl": {
-        "title": "PANSA DroneMap Downloader v1.2",
+        "title": "PANSA DroneMap Downloader v1.2.1",
         "header": "<h2>Panel Pobierania Stref Przestrzeni Powietrznej i Stref Geograficznych PAŻP</h2>",
         "settings_tip": "Ustawienia klucza API",
         "info_tip": "Instrukcja i objaśnienia wtyczki",
@@ -105,7 +99,7 @@ I18N = {
                     "<b>Zastrzeżenie prawne (Disclaimer)</b>:<br><br>Właścicielem oraz nadrzędnym administratorem udostępnianych danych o strukturach przestrzeni powietrznej i strefach geograficznych UAS jest Polska Agencja Żeglugi Powietrznej (PAŻP/PANSA). Skrypt/wtyczka pełni wyłącznie funkcję narzędzia integrującego i wizualizującego dane pobierane w czasie rzeczywistym z publicznych interfejsów API DroneMap za pomocą oprogramowania QGIS.<br>Autor wtyczki nie rości sobie żadnych praw autorskich do prezentowanych struktur przestrzennych, ani nie ponosi żadnej odpowiedzialności za aktualność, kompletność, błędy w danych serwerowych oraz za jakiekolwiek bezpośrednie lub pośrednie następstwa ich użycia w planowaniu i wykonywaniu operacji bezzałogowych statków powietrznych (BSP). Dane pobierane przez narzędzie mają charakter wyłącznie informacyjny i poglądowy. Przed każdym lotem operator BSP ma bezwzględny obowiązek zweryfikować stan przestrzeni powietrznej oraz uzyskać wymagane zgody/warunki lotu w oficjalnych systemach operacyjnych PAŻP (np. DroneTower/PansaUTM lub bezpośrednio w ASM1/AMC)."
     },
     "en": {
-        "title": "PANSA DroneMap Downloader v1.2",
+        "title": "PANSA DroneMap Downloader v1.2.1",
         "header": "<h2>PANSA Airspace and UAS Geozones Downloader Panel</h2>",
         "settings_tip": "API Key Settings",
         "info_tip": "Plugin Instructions and Explanations",
@@ -636,25 +630,73 @@ def parse_pansa_description(desc_text):
     return attrs
 
 
-def parse_kml_geometry_v32(placemark_elem):
-    for node in placemark_elem.iter():
-        if node.tag.endswith('coordinates') and node.text:
-            raw_text = node.text.strip()
-            coord_strings = re.split(r'\s+', raw_text)
-            pts = []
-            for token in coord_strings:
-                if not token:
-                    continue
-                parts = token.split(',')
-                if len(parts) >= 2:
-                    try:
-                        pts.append(QgsPointXY(float(parts[0]), float(parts[1])))
-                    except ValueError:
-                        continue
-            if len(pts) >= 3:
-                if pts[0] != pts[-1]:
-                    pts.append(pts[0])
-                return QgsGeometry.fromPolygonXY([pts])
+def parse_kml_placemarks(kml_text):
+    """Safe KML parsing with Qt's QXmlStreamReader (no xml.etree).
+
+    QXmlStreamReader never resolves external entities. Any DTD / DOCTYPE
+    declaration is rejected outright, which also rules out entity-expansion
+    ("billion laughs") attacks. Returns a list of dicts with the keys
+    'name', 'description' and 'coordinates' (raw text of the first
+    <coordinates> element found inside the Placemark).
+    """
+    reader = QXmlStreamReader(kml_text)
+    placemarks = []
+    current = None
+    stack = []
+    buf = ""
+
+    while not reader.atEnd():
+        reader.readNext()
+        if reader.isDTD():
+            raise ValueError("DTD/DOCTYPE declarations are not allowed in KML.")
+        if reader.isStartElement():
+            tag = reader.name()
+            stack.append(tag)
+            buf = ""
+            if tag == "Placemark":
+                current = {"name": None, "description": "", "coordinates": None}
+        elif reader.isCharacters():
+            buf += reader.text()
+        elif reader.isEndElement():
+            tag = reader.name()
+            if current is not None:
+                parent = stack[-2] if len(stack) >= 2 else None
+                if tag == "name" and parent == "Placemark":
+                    current["name"] = buf
+                elif tag == "description" and parent == "Placemark":
+                    current["description"] = buf
+                elif tag == "coordinates" and current["coordinates"] is None and buf.strip():
+                    current["coordinates"] = buf
+                elif tag == "Placemark":
+                    placemarks.append(current)
+                    current = None
+            if stack:
+                stack.pop()
+            buf = ""
+
+    if reader.hasError():
+        raise ValueError(reader.errorString())
+    return placemarks
+
+
+def parse_kml_geometry_v32(coords_text):
+    if not coords_text:
+        return None
+    coord_strings = re.split(r'\s+', coords_text.strip())
+    pts = []
+    for token in coord_strings:
+        if not token:
+            continue
+        parts = token.split(',')
+        if len(parts) >= 2:
+            try:
+                pts.append(QgsPointXY(float(parts[0]), float(parts[1])))
+            except ValueError:
+                continue
+    if len(pts) >= 3:
+        if pts[0] != pts[-1]:
+            pts.append(pts[0])
+        return QgsGeometry.fromPolygonXY([pts])
     return None
 
 
@@ -712,13 +754,11 @@ def pobierz_oraz_rozbij_strefy(user_max_alt, wybrane_klasy, layer_id, offset_m, 
         return False
 
     try:
-        kml_content_clean = re.sub(r'xmlns="[^"]+"', '', kml_content, count=1)
-        root_xml = ET.fromstring(kml_content_clean)
+        placemarks = parse_kml_placemarks(kml_content)
     except Exception as e:
         QMessageBox.critical(None, I18N[lang]["err_step3_title"], I18N[lang]["err_step3_msg"].format(e=e))
         return False
 
-    placemarks = root_xml.findall(".//Placemark")
     if len(placemarks) == 0:
         QMessageBox.information(None, I18N[lang]["err_step3_empty_title"], I18N[lang]["err_step3_empty"])
         return False
@@ -746,10 +786,8 @@ def pobierz_oraz_rozbij_strefy(user_max_alt, wybrane_klasy, layer_id, offset_m, 
 
     layer_features = {}
     for pm in placemarks:
-        name_node = pm.find("name")
-        desc_node = pm.find("description")
-        name_txt = name_node.text if name_node is not None else "No name"
-        desc_txt = desc_node.text if desc_node is not None else ""
+        name_txt = pm["name"] if pm["name"] is not None else "No name"
+        desc_txt = pm["description"] or ""
         if "FIR EPWW" in name_txt.upper() and not show_fir:
             continue
 
@@ -772,7 +810,7 @@ def pobierz_oraz_rozbij_strefy(user_max_alt, wybrane_klasy, layer_id, offset_m, 
         if gui_key not in wybrane_klasy:
             continue
 
-        geom = parse_kml_geometry_v32(pm)
+        geom = parse_kml_geometry_v32(pm["coordinates"])
         if geom and not geom.isEmpty():
             if wirtualny_bufor_geom and not geom.intersects(wirtualny_bufor_geom):
                 continue
@@ -849,7 +887,7 @@ class PANSADroneMapDownloaderPlugin:
 
         self.action = QAction(
             icon,
-            "PANSA DroneMap Downloader v1.2",
+            "PANSA DroneMap Downloader v1.2.1",
             self.iface.mainWindow()
         )
         self.action.triggered.connect(self.run)
